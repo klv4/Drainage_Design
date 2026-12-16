@@ -1,0 +1,5 @@
+"""Version information for the Infras drainage design app."""
+
+VERSION = "1.0"
+RELEASE_NAME = "Storm water pipe sizing"
+RELEASE_DATE = "16 December 2026"

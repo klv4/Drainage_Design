@@ -1,0 +1,88 @@
+INFRAS ENGINEERING SOLUTIONS — DRAINAGE DESIGN APP
+===================================================
+Version 1.0 — Storm water pipe sizing
+Release date: 16 December 2026
+
+This is a separate app. It does not need, and does not contain, the beam or slab code of the
+Infras Structural Calcs app.
+
+
+WHAT THE APP DOES
+-----------------
+It follows your SMath worksheet "Universal One Acre Plot - Storm Water Drainage Design":
+  Design flow         Q = C x I x A / 360          (A in hectares, I in mm/h, Q in m3/s)
+  Area provided       Ap = pi x D^2 / 4
+  Hydraulic radius    R = D / 4                    (pipe flowing full)
+  Velocity            V = (1/n) x R^(2/3) x S^(1/2)  (Manning, S as a fraction)
+  Required area       Areq = Q / V
+  Utilisation ratio   UR = Areq / Ap               (must not exceed the limit)
+  Velocity check      minimum velocity <= V <= maximum velocity
+
+ - One page: project information, design criteria, pipe lines, summary, PDF and project link.
+ - Project information: project title, job no., designed by, checked by, date, revision, site / plot,
+   calculation sheet no., and the company details shown in the title block.
+ - Design criteria: rainfall intensity, minimum and maximum velocity, maximum utilisation ratio.
+ - Any number of pipe lines (1 to 20). Each line has its own name, area of influence, runoff
+   coefficient C, Manning's n, diameter (standard sizes or a custom size) and gradient.
+ - For every line: design flow, pipe area, hydraulic radius, velocity, capacity, required area,
+   utilisation ratio, the gradient range that keeps the velocity within its limits, and a pass / fail
+   on velocity and capacity. If a line fails, the smallest standard diameter that passes at that
+   gradient is suggested, and a table shows every standard size.
+ - PDF calculation sheet in the Infras template (title block with logo on every page,
+   References | Calculation | Output columns, pipe section and profile sketches, summary table).
+ - Project link (.html) that reopens the project with all inputs filled in.
+
+The first two pipe lines start with the values from your worksheet. With these the app gives the
+same results as the worksheet:
+  Block line pipes:  Q = 0.0054 m3/s, V = 0.79 m/s, UR = 0.387
+  Storm line 1:      Q = 0.0640 m3/s, V = 0.97 m/s, UR = 0.936
+
+
+PLEASE CHECK / LIMITATIONS
+--------------------------
+ - The pipe diameters (150 mm and 300 mm) and the gradient (0.5 %) were worked back from the areas
+   and velocities the worksheet shows. Please confirm them against the worksheet.
+ - The velocity limits (0.45 to 2.5 m/s) and the utilisation limit (1.0) are the worksheet's. Change
+   them on the page if your design criteria are different.
+ - Every pipe line is checked on its own area of influence, as in the worksheet. The app does not
+   add up flows along a network, work out the time of concentration, or take the rainfall intensity
+   from a rainfall-intensity curve: the intensity is typed in.
+ - Pipes are checked flowing full. Part-full flow, minimum cover and levels are not included.
+ - Manning's n and the runoff coefficient are typed in; there are no pipe-material or surface presets.
+ - The app was tested by running it without a browser, by comparing the results with the worksheet
+   and by reading the PDF pages. The layout was not checked in a real browser.
+ - Project links from the drainage tab of "Infras Structural Calcs v2.1" do not open in this app;
+   enter the project again and save a new link.
+
+
+FILES (keep them all in ONE folder)
+-----------------------------------
+ app.py                 start-up file and page layout
+ version.py             version number (shown at the bottom of the page)
+ ui_common.py           input handling and project links
+ drainage_ui.py         the drainage design page
+ drainage_design.py     calculation engine, sketches and PDF
+ calc_sheet.py          calculation-sheet PDF template
+ common.py              title-block details, subscripts and project-link coding
+ logo.png               company logo (needed for the title block and the header)
+ requirements.txt       Python packages (streamlit, matplotlib)
+ run_drainage_app.bat   Windows launcher (double-click to start the app)
+ samples\               example PDF for your two worksheet pipes
+
+
+HOW TO INSTALL
+--------------
+ 1. Copy the whole folder to your computer.
+ 2. Double-click run_drainage_app.bat. The first time it sets itself up (internet needed once).
+ If you deploy on Streamlit Community Cloud, upload all the .py files, logo.png and
+ requirements.txt to a GitHub repository and point Streamlit at app.py.
+
+
+VERSION HISTORY
+---------------
+ 1.0  Storm water pipe sizing (this version) — made from the drainage tab of
+      Infras Structural Calcs v2.1
+
+NAMING OF FUTURE DOWNLOADS
+--------------------------
+ "Infras Drainage Design v<number> - <short description>", with a VERSION_NOTES.txt like this one.
