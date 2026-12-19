@@ -1,88 +1,93 @@
-INFRAS ENGINEERING SOLUTIONS — DRAINAGE DESIGN APP
-===================================================
+UNITY HOMES — STORM WATER DRAINAGE DESIGN APP
+==============================================
 Version 1.0 — Storm water pipe sizing
 Release date: 16 December 2026
 
-This is a separate app. It does not need, and does not contain, the beam or slab code of the
-Infras Structural Calcs app.
+A separate app for Unity Homes. It does the same calculation as the Unity Homes SMath worksheet
+(STORM WATER DRAINAGE DESIGN), with the same drop-down lists, and prints a PDF that looks like the
+sheet printed from SMath Studio.
 
 
-WHAT THE APP DOES
------------------
-It follows your SMath worksheet "Universal One Acre Plot - Storm Water Drainage Design":
-  Design flow         Q = C x I x A / 360          (A in hectares, I in mm/h, Q in m3/s)
-  Area provided       Ap = pi x D^2 / 4
-  Hydraulic radius    R = D / 4                    (pipe flowing full)
-  Velocity            V = (1/n) x R^(2/3) x S^(1/2)  (Manning, S as a fraction)
-  Required area       Areq = Q / V
-  Utilisation ratio   UR = Areq / Ap               (must not exceed the limit)
-  Velocity check      minimum velocity <= V <= maximum velocity
+THE CALCULATION (as in the SMath worksheet)
+-------------------------------------------
+  Qdes  = 1/360 x C x I x A/10000 x 1 m/s          A in m2, I in mm/h, Qdes in m3/s
+  Aprov = pi x D^2 / 4                              provided area of flow
+  P     = pi x D                                    wetted perimeter
+  Rh    = Aprov / P                                 hydraulic radius
+  V     = 1/n x (Rh / 1 m)^(2/3) x (S/100)^0.5 x 1 m/s      Manning, S in %
+  Ades  = Qdes / V                                  design area of flow
+  Water in pipe = Ades / Aprov x 100 %
+  "Velocity checks passed"      when Vmin < V < Vmax       (otherwise "Velocity checks failed")
+  "Sufficient Flow capacity"    when Ades / Aprov <= 1     (otherwise "Insufficient Flow capacity")
 
- - One page: project information, design criteria, pipe lines, summary, PDF and project link.
- - Project information: project title, job no., designed by, checked by, date, revision, site / plot,
-   calculation sheet no., and the company details shown in the title block.
- - Design criteria: rainfall intensity, minimum and maximum velocity, maximum utilisation ratio.
- - Any number of pipe lines (1 to 20). Each line has its own name, area of influence, runoff
-   coefficient C, Manning's n, diameter (standard sizes or a custom size) and gradient.
- - For every line: design flow, pipe area, hydraulic radius, velocity, capacity, required area,
-   utilisation ratio, the gradient range that keeps the velocity within its limits, and a pass / fail
-   on velocity and capacity. If a line fails, the smallest standard diameter that passes at that
-   gradient is suggested, and a table shows every standard size.
- - PDF calculation sheet in the Infras template (title block with logo on every page,
-   References | Calculation | Output columns, pipe section and profile sketches, summary table).
+The drop-down lists are the worksheet's own:
+  Surface type    Asphalt/Concrete Pavements 0.9 | Brick/Block Pavements 0.8 | Roofs 1 | Lawns 0.4
+  Pipe Material   Concrete 0.013 | Cast-Iron 0.012 | PVC 0.01          (Manning's n)
+  Pipe Diameter   50mm, 75mm, 100mm, 150mm, 200mm, 250mm, 300mm, 350mm, 400mm, 450mm, 500mm
+  Slope, S (%)    0.01 to 100, steps of 0.01, shown with 2 decimals
+  Vmin 0.45 m/s and Vmax 2.5 m/s (editable on the page)
+
+
+WHAT THE APP HAS
+----------------
+ - Title block: Project, Project number, Part of structure, Calculation by, Checked by, two dates.
+   The sheet number is automatic (1 of 3, 2 of 3 ...).
+ - Any number of pipe lines (1 to 20); each one has its heading, area of influence, rainfall intensity,
+   Surface type, Pipe Material, Pipe Diameter and Slope. The first two start with the values from your
+   sheet (Block Drain Pipes, Storm Drain 1).
+ - On the page, the labels are yellow chips, the lists are boxed, units are blue, the pipe heading is red
+   and the check messages are dark red, as in SMath.
+ - PDF: one page per pipe line, laid out like the SMath print (same title block, Reference | Calculation |
+   Output columns, red underlined heading, yellow chips, grey drop-down boxes with the chosen value, the
+   slope box, typeset equations with blue units, orange arrows and dark-red messages).
  - Project link (.html) that reopens the project with all inputs filled in.
 
-The first two pipe lines start with the values from your worksheet. With these the app gives the
-same results as the worksheet:
-  Block line pipes:  Q = 0.0054 m3/s, V = 0.79 m/s, UR = 0.387
-  Storm line 1:      Q = 0.0640 m3/s, V = 0.97 m/s, UR = 0.936
+With the sheet's values the app gives the same numbers as the SMath print:
+  Block Drain Pipes:  Qdes 0.0054 m3/s, V 0.7922 m/s, Ades 0.0068 m2, water in pipe 38.69 %
+  Storm Drain 1:      Qdes 0.0524 m3/s, V 0.9673 m/s, Ades 0.0541 m2, water in pipe 76.58 %
 
 
-PLEASE CHECK / LIMITATIONS
---------------------------
- - The pipe diameters (150 mm and 300 mm) and the gradient (0.5 %) were worked back from the areas
-   and velocities the worksheet shows. Please confirm them against the worksheet.
- - The velocity limits (0.45 to 2.5 m/s) and the utilisation limit (1.0) are the worksheet's. Change
-   them on the page if your design criteria are different.
- - Every pipe line is checked on its own area of influence, as in the worksheet. The app does not
-   add up flows along a network, work out the time of concentration, or take the rainfall intensity
-   from a rainfall-intensity curve: the intensity is typed in.
- - Pipes are checked flowing full. Part-full flow, minimum cover and levels are not included.
- - Manning's n and the runoff coefficient are typed in; there are no pipe-material or surface presets.
- - The app was tested by running it without a browser, by comparing the results with the worksheet
-   and by reading the PDF pages. The layout was not checked in a real browser.
- - Project links from the drainage tab of "Infras Structural Calcs v2.1" do not open in this app;
-   enter the project again and save a new link.
+PLEASE NOTE
+-----------
+ - The title block on the SMath print has an empty box at the top left and no company address. The PDF
+   leaves it empty. To show a logo there and in the app header, put a file named logo.png in the app folder.
+ - The "SMath Studio free version / Not for commercial use" watermarks and the print date line of the SMath
+   print are not reproduced.
+ - The SMath print writes the heading "Block Drain Pipes" over two lines that overlap the next row; the PDF
+   writes the heading on one line.
+ - The title-block values and the words Reference / Calculation / Output are set in Rockwell in the SMath
+   print. Rockwell cannot be shipped with the app, so the PDF uses the free slab-serif font Arvo
+   (fonts folder, SIL Open Font License). The other fonts are the standard PDF ones (Arial = Helvetica,
+   Courier New = Courier, Times New Roman = Times). Letter shapes therefore differ slightly from the print.
+ - Each pipe line is checked on its own area of influence, pipe flowing full (as in the worksheet).
+ - The layout was compared with the SMath print by overlaying both at 200 dpi (equations and boxes line up
+   to about a millimetre). It was not tested in a real browser.
 
 
 FILES (keep them all in ONE folder)
 -----------------------------------
- app.py                 start-up file and page layout
- version.py             version number (shown at the bottom of the page)
+ app.py                 start-up file and page header
+ version.py             version number
  ui_common.py           input handling and project links
- drainage_ui.py         the drainage design page
- drainage_design.py     calculation engine, sketches and PDF
- calc_sheet.py          calculation-sheet PDF template
- common.py              title-block details, subscripts and project-link coding
- logo.png               company logo (needed for the title block and the header)
- requirements.txt       Python packages (streamlit, matplotlib)
+ common.py              project-link coding
+ drainage_ui.py         the page (inputs, results, summary, PDF, project link)
+ drainage_design.py     the calculation and the drop-down lists
+ smath_sheet.py         the PDF sheet (SMath layout)
+ fonts\                 Arvo (slab serif) and DejaVu Sans Mono Bold (for the pi sign)
+ requirements.txt       Python packages (streamlit, reportlab)
  run_drainage_app.bat   Windows launcher (double-click to start the app)
- samples\               example PDF for your two worksheet pipes
+ samples\               the two pipes of your SMath print, as made by this app
+ logo.png               (optional) Unity Homes logo
 
 
 HOW TO INSTALL
 --------------
  1. Copy the whole folder to your computer.
  2. Double-click run_drainage_app.bat. The first time it sets itself up (internet needed once).
- If you deploy on Streamlit Community Cloud, upload all the .py files, logo.png and
- requirements.txt to a GitHub repository and point Streamlit at app.py.
+ On Streamlit Community Cloud: upload all the files and the fonts folder to a GitHub repository and point
+ Streamlit at app.py.
 
-
-VERSION HISTORY
----------------
- 1.0  Storm water pipe sizing (this version) — made from the drainage tab of
-      Infras Structural Calcs v2.1
 
 NAMING OF FUTURE DOWNLOADS
 --------------------------
- "Infras Drainage Design v<number> - <short description>", with a VERSION_NOTES.txt like this one.
+ "Unity Homes Drainage Design v<number> - <short description>", with a VERSION_NOTES.txt like this one.

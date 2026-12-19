@@ -1,168 +1,177 @@
-"""Drainage design tab: storm water pipe sizing (Rational Method + Manning), one or more pipe lines."""
+"""The drainage design page. Inputs, drop-downs and result colours follow the Unity Homes SMath worksheet."""
 
 import datetime
+import re
 
-import matplotlib.pyplot as plt
 import streamlit as st
 
-from common import ProjectInfo
-from drainage_design import (PipeInput, design_pipe, drainage_pdf, drainage_pdf_filename, sk_pipe_section,
-                             sk_pipe_profile, STD_DIAMETERS, V_MIN_DEFAULT, V_MAX_DEFAULT, UR_MAX_DEFAULT)
+from drainage_design import (Pipe, design, fmt, SURFACE_NAMES, MATERIAL_NAMES, DIAMETER_NAMES, V_MIN_DEFAULT,
+                             V_MAX_DEFAULT, runoff_coefficient, manning_n)
+from smath_sheet import write_pdf
 from ui_common import W, project_link_section
 
-CUSTOM = "Custom"
 MAX_PIPES = 20
 
-# Starting values for the first two pipe lines come from the SMath worksheet (Block line pipes, Storm line 1).
-# name, area m2, C, n, diameter mm, gradient %
-DEFAULT_PIPES = [("Block line pipes", 150.0, 1.0, 0.010, 150, 0.5),
-                 ("Storm line 1", 1970.0, 0.9, 0.013, 300, 0.5)]
+# name, area m2, intensity, surface, material, diameter, slope %   (first two = the SMath sheet's pipes)
+DEFAULT_PIPES = [("Block Drain Pipes", 150.0, 130.0, "Roofs", "PVC", "150mm", 0.50),
+                 ("Storm Drain 1", 1450.0, 130.0, "Roofs", "Concrete", "300mm", 0.50)]
+
+CSS = """
+<style>
+/* ---- look of the SMath worksheet: yellow label chips, boxed drop-downs, red heading, blue units ---- */
+[data-testid="stWidgetLabel"] p{background:#FFFFE1;border:1px solid #000;border-radius:5px;padding:1px 8px;
+    font-family:"Courier New",Courier,monospace;font-size:.84rem;color:#000;display:inline-block;margin:0 0 2px 0;}
+div[data-baseweb="select"]>div{background:#fff;border:1px solid #3c3c3c;border-radius:0;
+    font-family:"Courier New",Courier,monospace;color:#000;}
+div[data-baseweb="select"] svg{fill:#505050;}
+div[data-baseweb="input"]{border-radius:0;border:1px solid #20202f;background:#fff;}
+div[data-baseweb="input"] input{font-family:"Courier New",Courier,monospace;color:#000;}
+.sm-title{color:#ff0000;font-family:"Times New Roman",Times,serif;font-weight:700;font-size:1.35rem;
+    text-decoration:underline;margin:2px 0 6px 0;}
+.sm{font-family:Arial,Helvetica,sans-serif;font-size:.98rem;color:#000;line-height:2.0;}
+.sm .m{font-family:"Courier New",Courier,monospace;}
+.sm i{font-family:"Courier New",Courier,monospace;}
+.sm .u{color:#0000ff;font-family:"Courier New",Courier,monospace;}
+.sm .chip{background:#FFFFE1;border:1px solid #000;border-radius:5px;padding:1px 7px;
+    font-family:"Courier New",Courier,monospace;font-size:.84rem;margin-right:8px;}
+.sm .arrow{color:#ff9900;font-weight:700;font-size:1.25rem;margin:0 10px 0 28px;}
+.sm .st{color:#a31515;font-family:"Courier New",Courier,monospace;}
+.sm .hd{font-weight:700;text-decoration:underline;}
+.sm .tb{display:grid;grid-template-columns:1fr 1fr;border:1px solid #000;margin-bottom:6px;}
+.sm .tb div{border:1px solid #000;padding:2px 8px;line-height:1.5;margin:-0.5px;}
+.sm .tb small{display:block;color:#000;}
+.sm .tb b{font-family:"Rockwell","Arvo","Courier New",serif;font-weight:600;}
+</style>
+"""
 
 
-def _default(i):
-    if i < len(DEFAULT_PIPES):
-        return DEFAULT_PIPES[i]
-    return (f"Pipe line {i + 1}", 500.0, 0.9, 0.013, 225, 0.5)
+def _u(s):
+    return f'<span class="u">{s}</span>'
 
 
-def _fig_show(fn, w=2.6, h=2.2):
-    fig, ax = plt.subplots(figsize=(w, h))
-    fn(ax)
-    st.pyplot(fig, width="content")
-    plt.close(fig)
+def _row(chip, body):
+    c = f'<span class="chip">{chip}</span>' if chip else ""
+    return f'<div>{c}{body}</div>'
 
 
-def _ok(flag):
-    return "✅ OK" if flag else "⚠️ NOT OK"
+def _sheet_html(p, R):
+    """The result lines, coloured like the worksheet."""
+    m = lambda s: f'<span class="m">{s}</span>'
+    rows = [
+        _row("Design flow", f'<i>Q<sub>des</sub></i> = {m("1/360")} &middot; <i>C</i> &middot; <i>I</i> &middot; '
+                            f'{m("A/10000")} &middot; {m("1")} {_u("m/s")} = {m(fmt(R["Q"]))} {_u("m<sup>3</sup>/s")}'),
+        _row("Provided Area of flow", f'<i>A<sub>prov</sub></i> = {m("&pi;&middot;D&sup2;/4")} = '
+                                      f'{m(fmt(R["A_prov"]))} {_u("m<sup>2</sup>")}'),
+        _row("Wetted perimeter", f'<i>P</i> = {m("&pi;&middot;D")} = {m(fmt(R["P"]))} {_u("m")}'),
+        _row("Hydraulic radius", f'<i>R<sub>h</sub></i> = {m("A<sub>prov</sub>/P")} = {m(fmt(R["Rh"]))} {_u("m")}'),
+        _row("", f'<i>V</i> = {m("1/n")} &middot; (<i>R<sub>h</sub></i>/1 {_u("m")})<sup>2/3</sup> &middot; '
+                 f'(<i>S</i>/100)<sup>0.5</sup> &middot; 1 {_u("m/s")} = {m(fmt(R["V"]))} {_u("m/s")}'),
+        _row("", f'Minimum velocity of flow, <i>V<sub>min</sub></i> := {m(fmt(p.v_min))} {_u("m/s")}'),
+        _row("", f'Maximum velocity of flow, <i>V<sub>max</sub></i> := {m(fmt(p.v_max))} {_u("m/s")}'
+                 f'<span class="arrow">&rArr;</span><span class="st">"{R["v_status"]}"</span>'),
+        _row("", f'Design area of flow, <i>A<sub>des</sub></i> := {m("Q<sub>des</sub>/V")} = {m(fmt(R["A_des"]))} '
+                 f'{_u("m<sup>2</sup>")}'),
+        _row("", f'Water in Pipe = {m("A<sub>des</sub>/A<sub>prov</sub>")} &middot; 100 {_u("%")} = '
+                 f'{m(fmt(R["water_pct"], 2))} {_u("%")}'
+                 f'<span class="arrow">&rArr;</span><span class="st">"{R["a_status"]}"</span>'),
+    ]
+    return '<div class="sm">' + "".join(rows) + "</div>"
+
+
+def _flat(h):
+    return "".join(line.strip() for line in h.splitlines())
+
+
+def _fname(project, part):
+    base = " - ".join(x for x in ["Drainage design", (project or "").strip()] if x)
+    return re.sub(r'[\\/:*?"<>|]', "-", base) + ".pdf"
 
 
 def render():
-    d0 = ProjectInfo()
-    # ---------------- 1. project information ----------------
-    st.subheader("1. Project information")
+    st.markdown(CSS, unsafe_allow_html=True)
+    today = datetime.date.today()
+
+    # ---------------- title block ----------------
+    st.subheader("1. Title block")
+    st.caption("These fill the title block at the top of every page of the PDF.")
     c1, c2 = st.columns(2)
-    project_title = W(c1, "text_input", "Project title", key="dr_proj_title")
-    job_no = W(c2, "text_input", "Job No.", key="dr_job")
-    designer = W(c1, "text_input", "Designed by", key="dr_designer")
-    checked_by = W(c2, "text_input", "Checked by", value=d0.checked_by, key="dr_checked")
-    date = W(c1, "date_input", "Date", value=datetime.date.today(), format="DD/MM/YYYY",
-             key="dr_date").strftime("%d/%m/%Y")
-    revision = W(c2, "text_input", "Revision", value="A", key="dr_rev")
-    site = W(c1, "text_input", "Site / plot", placeholder="e.g. Universal one acre plot", key="dr_site")
-    calc_no = W(c2, "text_input", "Calculation sheet No.", key="dr_calcno")
-    with st.expander("Company details (shown in the title block)"):
-        e1, e2 = st.columns(2)
-        firm = W(e1, "text_input", "Firm name", value=d0.firm_name, key="dr_firm")
-        address = W(e2, "text_input", "Address", value=d0.address, key="dr_address")
-        tel = W(e1, "text_input", "Tel", value=d0.tel, key="dr_tel")
-        email = W(e2, "text_input", "Email", value=d0.email, key="dr_email")
-    element = ("STORM WATER DRAINAGE " + site.strip()).strip().upper()
-    info = ProjectInfo(firm_name=firm, address=address, tel=tel, email=email, project_title=project_title,
-                       job_no=job_no, designer=designer, checked_by=checked_by, date=date, revision=revision,
-                       element=element, calc_sheet_no=calc_no)
+    project = W(c1, "text_input", "Project", placeholder="e.g. MIXED DEVELOPMENT 1AB-02", key="dr_project")
+    project_no = W(c2, "text_input", "Project number", placeholder="e.g. UHK-UBB", key="dr_project_no")
+    part = W(c1, "text_input", "Part of structure", value="STORM WATER DRAINAGE DESIGN", key="dr_part")
+    sheet_note = c2.text_input("Sheet number", value="automatic — 1 of 2, 2 of 2 ...", disabled=True)
+    calc_by = W(c1, "text_input", "Calculation by", key="dr_calc_by")
+    checked_by = W(c2, "text_input", "Checked by", key="dr_checked_by")
+    date1 = W(c1, "date_input", "Date (calculation)", value=today, format="DD-MM-YYYY", key="dr_date1")
+    date2 = W(c2, "date_input", "Date (checked)", value=today, format="DD-MM-YYYY", key="dr_date2")
 
-    # ---------------- 2. design criteria ----------------
-    st.subheader("2. Design criteria")
-    k1, k2, k3, k4 = st.columns(4)
-    intensity = W(k1, "number_input", "Rainfall intensity I (mm/h)", min_value=1.0, value=130.0, step=1.0,
-                  format="%.1f", key="dr_I")
-    v_min = W(k2, "number_input", "Minimum velocity (m/s)", min_value=0.0, value=V_MIN_DEFAULT, step=0.05,
+    # ---------------- limits ----------------
+    st.subheader("2. Velocity limits")
+    v1, v2 = st.columns(2)
+    v_min = W(v1, "number_input", "Minimum velocity of flow (m/s)", min_value=0.0, value=V_MIN_DEFAULT, step=0.05,
               format="%.2f", key="dr_vmin")
-    v_max = W(k3, "number_input", "Maximum velocity (m/s)", min_value=0.5, value=V_MAX_DEFAULT, step=0.1,
+    v_max = W(v2, "number_input", "Maximum velocity of flow (m/s)", min_value=0.5, value=V_MAX_DEFAULT, step=0.1,
               format="%.2f", key="dr_vmax")
-    ur_max = W(k4, "number_input", "Maximum utilisation ratio", min_value=0.1, max_value=1.0, value=UR_MAX_DEFAULT,
-               step=0.05, format="%.2f", key="dr_urmax")
-    st.caption("The velocity limits (0.45 to 2.5 m/s) and the utilisation limit (1.0) are the ones used in the "
-               "SMath worksheet — change them if your design criteria differ.")
 
-    # ---------------- 3. pipe lines ----------------
+    # ---------------- pipe lines ----------------
     st.subheader("3. Pipe lines")
     count = int(W(st, "number_input", "Number of pipe lines", min_value=1, max_value=MAX_PIPES, value=2, step=1,
                   key="dr_count"))
-    pipes, results = [], []
+    done = []
     for i in range(count):
-        nm0, a0, c0, n0, d0_, s0 = _default(i)
+        d = DEFAULT_PIPES[i] if i < len(DEFAULT_PIPES) else (f"Storm Drain {i}", 500.0, 130.0, "Roofs", "Concrete",
+                                                             "225mm" if "225mm" in DIAMETER_NAMES else "200mm", 0.50)
         with st.container(border=True):
-            p1, p2 = st.columns([2, 1])
-            name = W(p1, "text_input", f"Pipe line {i + 1} — name", value=nm0, key=f"dr_{i}_name")
-            area = W(p2, "number_input", "Area of influence (m²)", min_value=1.0, value=a0, step=10.0,
-                     format="%.1f", key=f"dr_{i}_area")
-            q1, q2, q3, q4 = st.columns(4)
-            C = W(q1, "number_input", "Runoff coeff. C", min_value=0.05, max_value=1.0, value=c0, step=0.05,
-                  format="%.2f", key=f"dr_{i}_C")
-            n = W(q2, "number_input", "Manning's n", min_value=0.005, max_value=0.05, value=n0, step=0.001,
-                  format="%.3f", key=f"dr_{i}_n")
-            dia_opts = STD_DIAMETERS + [CUSTOM]
-            dia_sel = W(q3, "selectbox", "Pipe diameter (mm)", options=dia_opts, index=dia_opts.index(d0_),
-                        key=f"dr_{i}_dsel")
-            if dia_sel == CUSTOM:
-                dia = W(q3, "number_input", "Diameter (mm)", min_value=50, max_value=3000, value=250, step=1,
-                        key=f"dr_{i}_dia")
-            else:
-                dia = dia_sel
-            slope = W(q4, "number_input", "Gradient S (%)", min_value=0.01, max_value=30.0, value=s0, step=0.05,
+            name = W(st, "text_input", f"Pipe line {i + 1} — heading", value=d[0], key=f"dr_{i}_name")
+            a1, a2 = st.columns(2)
+            area = W(a1, "number_input", "Area of influence, A (m²)", min_value=1.0, value=d[1], step=10.0,
+                     format="%.1f", key=f"dr_{i}_A")
+            inten = W(a2, "number_input", "Rainfall intensity in mm/h, I", min_value=1.0, value=d[2], step=5.0,
+                      format="%.1f", key=f"dr_{i}_I")
+            s1, s2 = st.columns([2, 1])
+            surface = W(s1, "selectbox", "Surface type", options=SURFACE_NAMES, index=SURFACE_NAMES.index(d[3]),
+                        key=f"dr_{i}_surf")
+            s2.markdown(_flat(f'<div class="sm"><br/>Runoff coefficient, <i>C</i> = '
+                              f'<span class="m">{fmt(runoff_coefficient(surface))}</span></div>'),
+                        unsafe_allow_html=True)
+            st.markdown("<div class='sm'><span class='hd'>Pipe Characteristics</span></div>", unsafe_allow_html=True)
+            m1, m2 = st.columns([2, 1])
+            material = W(m1, "selectbox", "Pipe Material", options=MATERIAL_NAMES, index=MATERIAL_NAMES.index(d[4]),
+                         key=f"dr_{i}_mat")
+            m2.markdown(_flat(f'<div class="sm"><br/>Manning\'s coefficient, <i>n</i> = '
+                              f'<span class="m">{fmt(manning_n(material))}</span></div>'), unsafe_allow_html=True)
+            dia = W(st, "selectbox", "Pipe Diameter, D", options=DIAMETER_NAMES, index=DIAMETER_NAMES.index(d[5]),
+                    key=f"dr_{i}_dia")
+            st.markdown("<div class='sm'><span class='hd'>Flow Characteristics</span></div>", unsafe_allow_html=True)
+            slope = W(st, "number_input", "Slope,S (%)", min_value=0.01, max_value=100.0, value=d[6], step=0.01,
                       format="%.2f", key=f"dr_{i}_S")
-            q4.caption(f"= 1 in {100.0 / slope:.0f}")
 
-            inp = PipeInput(name=name, area_m2=area, intensity=intensity, C=C, n=n, dia_mm=float(dia),
-                            slope_pct=slope, v_min=v_min, v_max=v_max, ur_max=ur_max)
+            p = Pipe(name=name, area_m2=area, intensity=inten, surface=surface, material=material, diameter=dia,
+                     slope_pct=slope, v_min=v_min, v_max=v_max)
             try:
-                R = design_pipe(inp)
-            except Exception as ex:                      # noqa
+                R = design(p)
+            except Exception as ex:                     # noqa
                 st.error(f"Pipe line {i + 1} could not be designed with these inputs: {ex}")
                 return
-            pipes.append(inp)
-            results.append(R)
-            _show_pipe(i, inp, R)
+            st.markdown(f'<div class="sm-title">{name}</div>', unsafe_allow_html=True)
+            st.markdown(_flat(_sheet_html(p, R)), unsafe_allow_html=True)
+            done.append((p, R))
 
-    # ---------------- 4. summary ----------------
+    # ---------------- summary ----------------
     st.subheader("4. Summary")
-    st.table([{"Pipe line": f"{i + 1}. {p.name}", "Area (m²)": f"{p.area_m2:g}", "Q (m³/s)": f"{R['Q']:.4f}",
-               "D (mm)": f"{p.dia_mm:g}", "S (%)": f"{p.slope_pct:g}", "V (m/s)": f"{R['V']:.2f}",
-               "UR": f"{R['UR']:.3f}", "Result": _ok(R["ok"])}
-              for i, (p, R) in enumerate(zip(pipes, results))])
-    if all(R["ok"] for R in results):
-        st.success("All pipe lines pass the velocity and capacity checks.")
-    else:
-        st.warning("One or more pipe lines fail a check — see the messages under each pipe line.")
+    st.table([{"Pipe line": f"{i + 1}. {p.name}", "Q (m³/s)": fmt(R["Q"]), "Pipe": f"{p.material} {p.diameter}",
+               "S (%)": f"{p.slope_pct:.2f}", "V (m/s)": fmt(R["V"]), "Water in pipe": f"{fmt(R['water_pct'], 2)} %",
+               "Velocity": "✅ passed" if R["v_ok"] else "⚠️ failed",
+               "Capacity": "✅ sufficient" if R["a_ok"] else "⚠️ insufficient"}
+              for i, (p, R) in enumerate(done)])
 
-    # ---------------- 5. PDF + project link ----------------
-    st.subheader("5. PDF report & saved project")
-    pdf_name = drainage_pdf_filename(project_title, site)
-    if st.button("Generate PDF report", key="dr_gen_pdf"):
-        with st.spinner("Preparing the calculation sheet..."):
-            path = drainage_pdf(info, pipes, results, pdf_name, site)
+    # ---------------- PDF + project link ----------------
+    st.subheader("5. PDF & saved project")
+    info = dict(project=project, project_no=project_no, part=part, calc_by=calc_by, checked_by=checked_by,
+                date1=date1.strftime("%d-%m-%Y"), date2=date2.strftime("%d-%m-%Y"))
+    pdf_name = _fname(project, part)
+    if st.button("Generate PDF", key="dr_gen_pdf"):
+        with st.spinner("Preparing the calculation sheets..."):
+            path = write_pdf(pdf_name, info, done)
         with open(path, "rb") as f:
-            st.download_button("Download PDF report", f, file_name=pdf_name, mime="application/pdf",
-                               key="dr_dl_pdf")
+            st.download_button("Download PDF", f, file_name=pdf_name, mime="application/pdf", key="dr_dl_pdf")
     project_link_section(pdf_name[:-4], "", "dr_base_url", noun="drainage design app")
-
-
-def _show_pipe(i, inp, R):
-    for w in R["warnings"]:
-        st.warning(w)
-    st.progress(min(max(R["UR"], 0.0), 1.0), text=f"Utilisation ratio {R['UR']:.3f}   (limit {inp.ur_max:g})")
-    rows = [
-        ("Design flow Q = C I A / 360", f"{inp.C:g} × {inp.intensity:g} × {R['A_ha']:.4f} ha / 360 = "
-                                        f"**{R['Q']:.4f} m³/s**"),
-        ("Pipe area Ap / hydraulic radius R", f"{R['Ap']:.4f} m² / {R['R']:.4f} m"),
-        ("Velocity V (Manning)", f"{R['V']:.2f} m/s   (limits {inp.v_min:g} to {inp.v_max:g})   {_ok(R['v_ok'])}"),
-        ("Pipe capacity Qcap", f"{R['Qcap']:.4f} m³/s"),
-        ("Required flow area Areq = Q / V", f"{R['A_req']:.4f} m²"),
-        ("Utilisation ratio UR = Areq / Ap", f"{R['UR']:.3f}   (limit {inp.ur_max:g})   {_ok(R['ur_ok'])}"),
-        ("Gradient range for the velocity limits", f"{R['s_min']:.2f} % to {R['s_max']:.2f} %"),
-    ]
-    st.table([{"Item": a, "Result": b} for a, b in rows])
-    if R["suggest"]:
-        st.caption(f"Smallest standard diameter that passes at this gradient: **{R['suggest']} mm**.")
-    else:
-        st.caption("No standard diameter passes at this gradient — try a different gradient.")
-    with st.expander("Other pipe sizes at this gradient"):
-        st.table([{"D (mm)": t["dia"], "V (m/s)": f"{t['V']:.2f}", "Qcap (m³/s)": f"{t['Qcap']:.4f}",
-                   "UR": f"{t['UR']:.3f}", "Result": _ok(t["ok"])} for t in R["table"]])
-    with st.expander("Sketches"):
-        c1, c2 = st.columns(2)
-        with c1:
-            _fig_show(lambda ax: sk_pipe_section(ax, inp, R))
-        with c2:
-            _fig_show(lambda ax: sk_pipe_profile(ax, inp, R), w=3.6)
